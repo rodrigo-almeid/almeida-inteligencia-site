@@ -48,7 +48,7 @@ def start_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler
     from backend.agendamento.cron import limpar_pre_reservas_expiradas, enviar_lembretes, sync_google_calendars, renovar_google_channels
     from backend.financeiro.cron import enviar_backup_financeiro
-    scheduler = BackgroundScheduler()
+    scheduler = BackgroundScheduler(timezone="America/Sao_Paulo")
     scheduler.add_job(limpar_pre_reservas_expiradas, "interval", minutes=1)
     scheduler.add_job(enviar_lembretes, "interval", minutes=30)
     scheduler.add_job(sync_google_calendars, "interval", minutes=15)

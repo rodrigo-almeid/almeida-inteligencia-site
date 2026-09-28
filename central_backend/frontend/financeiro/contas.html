@@ -149,6 +149,7 @@
       <input id="busca" placeholder="Buscar descrição ou valor…" oninput="renderTabela()" style="background:rgba(255,255,255,.04);border:0.5px solid var(--border);border-radius:8px;padding:7px 12px;font-size:13px;color:#fff;font-family:'Inter',sans-serif;outline:none;width:220px;">
       <button class="btn-export" onclick="exportar('excel')">⬇ Excel</button>
       <button class="btn-export" onclick="exportar('pdf')">⬇ PDF</button>
+      <button class="btn-export" id="btn-email" onclick="enviarEmail()">✉ E-mail</button>
       <button class="btn-migrar" id="btn-migrar" style="display:none" onclick="migrarSelecionadas()">↻ Migrar (<span id="qtd-selecionadas">0</span>)</button>
       <button class="btn-add" onclick="abrirModal()">+ Nova Conta</button>
     </div>
@@ -651,6 +652,19 @@ async function exportar(tipo) {
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(a.href);
   } catch { toast('Erro ao exportar.','err'); }
+}
+
+async function enviarEmail() {
+  const btn = document.getElementById('btn-email');
+  btn.disabled = true; btn.textContent = 'Enviando…';
+  try {
+    const res = await api(`/relatorios/email/contas?mes=${mesAtual}&ano=${anoAtual}`, { method:'POST' });
+    if (!res) return;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) toast(data.detail || 'Relatório enviado por e-mail.');
+    else toast(data.detail || 'Erro ao enviar e-mail.', 'err');
+  } catch { toast('Erro ao enviar e-mail.','err'); }
+  finally { btn.disabled = false; btn.textContent = '✉ E-mail'; }
 }
 
 

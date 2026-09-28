@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import extract, or_, and_
 import io
+import smtplib
 import openpyxl
 from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -17,6 +18,7 @@ from datetime import date
 from backend.core import models
 from backend.core.database import get_db
 from backend.core.security import get_current_user, require_perfil
+from backend.core.mailer import enviar_email, smtp_configurado, XLSX_MIME
 
 router = APIRouter(
     prefix="/relatorios",
@@ -63,12 +65,8 @@ def get_contas_filtradas(db, user_id, mes, ano):
 # ══════════════════════════════════════════════════════════
 # EXCEL
 # ══════════════════════════════════════════════════════════
-@router.get("/excel/contas")
-def exportar_excel_contas(
-    mes: int = Query(None), ano: int = Query(None),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
-):
+def gerar_excel_contas(db, current_user, mes=None, ano=None, subtitulo=None) -> bytes:
+    """Gera o .xlsx de contas do usuário (mês/ano opcionais). Usado pela exportação, envio por e-mail e backup diário."""
     contas = get_contas_filtradas(db, current_user.id, mes, ano)
     cats = {c.id: c.nome for c in db.query(models.Categoria)
             .filter(models.Categoria.user_id == current_user.id).all()}
@@ -89,7 +87,7 @@ def exportar_excel_contas(
     ws.row_dimensions[1].height = 34
 
     ws.merge_cells("A2:G2")
-    ws["A2"] = f"Exportado em {date.today().strftime('%d/%m/%Y')}  ·  {current_user.email}"
+    ws["A2"] = f"{subtitulo or 'Exportado em'} {date.today().strftime('%d/%m/%Y')}  ·  {current_user.email}"
     ws["A2"].font = Font(size=9, color="A8B8AA", name="Calibri")
     ws["A2"].fill = PatternFill("solid", fgColor="0A0F0A")
     ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -175,13 +173,57 @@ def exportar_excel_contas(
     ws.sheet_view.showGridLines = False
 
     wb.save(output)
-    output.seek(0)
+    return output.getvalue()
+
+
+@router.get("/excel/contas")
+def exportar_excel_contas(
+    mes: int = Query(None), ano: int = Query(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    conteudo = gerar_excel_contas(db, current_user, mes, ano)
     fname = f"contas_{ano}_{mes:02d}.xlsx" if mes and ano else "contas.xlsx"
     return StreamingResponse(
-        output,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        io.BytesIO(conteudo),
+        media_type=XLSX_MIME,
         headers={"Content-Disposition": f"attachment; filename={fname}"}
     )
+
+
+# ══════════════════════════════════════════════════════════
+# E-MAIL
+# ══════════════════════════════════════════════════════════
+@router.post("/email/contas")
+def enviar_contas_por_email(
+    mes: int = Query(None, ge=1, le=12), ano: int = Query(None, ge=2000, le=2100),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Envia o Excel de contas do mês para o e-mail do usuário logado."""
+    if not smtp_configurado():
+        raise HTTPException(status_code=503, detail="Envio de e-mail não configurado no servidor.")
+
+    conteudo = gerar_excel_contas(db, current_user, mes, ano, subtitulo="Enviado por e-mail em")
+    titulo = f"{MESES[mes-1]} {ano}" if mes and ano else "Todas as contas"
+    fname = f"contas_{ano}_{mes:02d}.xlsx" if mes and ano else "contas.xlsx"
+    corpo = (
+        f"Segue em anexo o relatório de contas — {titulo}.\n\n"
+        f"Gerado em: {date.today().strftime('%d/%m/%Y')}\n\n"
+        f"---\nAlmeida Inteligência · Automação Financeira"
+    )
+    try:
+        enviar_email(
+            current_user.email,
+            f"[Financeiro] Contas — {titulo}",
+            corpo,
+            anexos=[(fname, conteudo, XLSX_MIME)],
+        )
+    except (smtplib.SMTPException, OSError) as e:
+        print(f"[relatorios] erro ao enviar e-mail para {current_user.email}: {e}")
+        raise HTTPException(status_code=502, detail="Falha ao enviar o e-mail. Tente novamente mais tarde.")
+
+    return {"detail": f"Relatório enviado para {current_user.email}", "destinatario": current_user.email}
 
 
 # ══════════════════════════════════════════════════════════
