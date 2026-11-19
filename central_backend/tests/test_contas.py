@@ -461,3 +461,10 @@ class TestRelatorios:
     def test_exportar_sem_auth(self, client):
         assert client.get("/relatorios/excel/contas").status_code == 401
         assert client.get("/relatorios/pdf/contas").status_code == 401
+
+
+def test_paginas_html_sem_cache(client):
+    res = client.get("/financeiro/contas.html")
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-cache"
+    assert "f-codbarras" in res.text

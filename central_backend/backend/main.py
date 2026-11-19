@@ -58,6 +58,16 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(WebhookSignatureMiddleware)
 
 
+@app.middleware("http")
+async def html_sem_cache(request, call_next):
+    """Páginas HTML sempre revalidam com o servidor (304 se não mudou),
+    para que um deploy novo apareça sem precisar de Ctrl+F5."""
+    response = await call_next(request)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.on_event("startup")
 def start_scheduler():
     import os
