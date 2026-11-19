@@ -651,7 +651,76 @@ function desenharITF(svg, digitos) {
   svg.innerHTML = `<g fill="#000">${rects}</g>`;
 }
 
-function atualizarCodigoBarras() {
+const BANCOS = {
+  '001':'Banco do Brasil','033':'Santander','041':'Banrisul','070':'BRB','077':'Inter','104':'Caixa',
+  '136':'Unicred','208':'BTG Pactual','212':'Banco Original','237':'Bradesco','260':'Nubank','290':'PagBank',
+  '323':'Mercado Pago','336':'C6 Bank','341':'Itaú','380':'PicPay','389':'Mercantil','422':'Safra',
+  '479':'Itaú','633':'Rendimento','655':'Votorantim','745':'Citibank','748':'Sicredi','756':'Sicoob',
+};
+const SEGMENTOS = {
+  '1':'Prefeitura','2':'Saneamento','3':'Energia / gás','4':'Telecomunicações',
+  '5':'Órgão governamental','6':'Carnê / outros','7':'Multa de trânsito','9':'Uso do banco',
+};
+
+function dvMod11Boleto(cod43) {
+  let soma = 0, peso = 2;
+  for (let i = cod43.length - 1; i >= 0; i--) { soma += +cod43[i] * peso; peso = peso === 9 ? 2 : peso + 1; }
+  const r = 11 - (soma % 11);
+  return (r === 0 || r === 10 || r === 11) ? 1 : r;
+}
+function dvMod10(s) {
+  let soma = 0, peso = 2;
+  for (let i = s.length - 1; i >= 0; i--) {
+    let p = +s[i] * peso; if (p > 9) p = Math.floor(p / 10) + (p % 10);
+    soma += p; peso = peso === 2 ? 1 : 2;
+  }
+  const r = soma % 10; return r === 0 ? 0 : 10 - r;
+}
+function dvMod11Conc(s) {
+  let soma = 0, peso = 2;
+  for (let i = s.length - 1; i >= 0; i--) { soma += +s[i] * peso; peso = peso === 9 ? 2 : peso + 1; }
+  const r = soma % 11;
+  return (r === 0 || r === 1) ? 0 : 11 - r;
+}
+
+// Fator de vencimento: base 07/10/1997; reiniciado em 1000 a partir de 22/02/2025.
+// Escolhe, entre as duas bases possíveis, a data mais próxima de hoje.
+function dataDoFator(fator) {
+  if (!fator) return null;
+  const add = (base, dias) => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + dias); return d; };
+  const candidatas = [add(Date.UTC(1997,9,7), fator)];
+  if (fator >= 1000) candidatas.push(add(Date.UTC(2025,1,22), fator - 1000));
+  const hoje = Date.now();
+  candidatas.sort((a, b) => Math.abs(a - hoje) - Math.abs(b - hoje));
+  return candidatas[0].toISOString().slice(0, 10);
+}
+
+// Lê o código de barras de 44 dígitos e devolve o que dá para extrair.
+function lerCodigoBarras(cod) {
+  if (!/^\d{44}$/.test(cod)) return null;
+  if (cod[0] === '8') {
+    const idValor = cod[2];
+    const semDv = cod.slice(0, 3) + cod.slice(4);
+    const dv = (idValor === '6' || idValor === '7') ? dvMod10(semDv) : dvMod11Conc(semDv);
+    const valorEfetivo = idValor === '6' || idValor === '8';
+    return {
+      tipo: 'concessionaria',
+      emissor: SEGMENTOS[cod[1]] || 'Conta de consumo',
+      valor: valorEfetivo ? parseInt(cod.slice(4, 15), 10) / 100 : null,
+      vencimento: null,
+      dvOk: dv === +cod[3],
+    };
+  }
+  return {
+    tipo: 'boleto',
+    emissor: BANCOS[cod.slice(0, 3)] || `Banco ${cod.slice(0, 3)}`,
+    valor: parseInt(cod.slice(9, 19), 10) / 100 || null,
+    vencimento: dataDoFator(parseInt(cod.slice(5, 9), 10)),
+    dvOk: dvMod11Boleto(cod.slice(0, 4) + cod.slice(5)) === +cod[4],
+  };
+}
+
+function atualizarCodigoBarras(preencher = false) {
   const input = document.getElementById('f-codbarras');
   const dig = input.value.replace(/\D/g, '');
   const box = document.getElementById('barcode-box');
@@ -660,9 +729,28 @@ function atualizarCodigoBarras() {
   const info = document.getElementById('barcode-info');
   desenharITF(document.getElementById('barcode-svg'), codigo);
   document.getElementById('barcode-num').textContent = dig;
-  if (dig.length === 47 || dig.length === 48) { info.textContent = 'Linha digitável convertida'; info.className = 'barcode-info'; }
-  else if (dig.length === 44) { info.textContent = 'Código de barras (44 dígitos)'; info.className = 'barcode-info'; }
-  else { info.textContent = `${dig.length} dígitos — boletos têm 44, 47 ou 48`; info.className = 'barcode-info err'; }
+
+  const dados = [44, 47, 48].includes(dig.length) ? lerCodigoBarras(codigo) : null;
+  if (!dados) {
+    info.textContent = `${dig.length} dígitos — boletos têm 44, 47 ou 48`;
+    info.className = 'barcode-info err';
+  } else if (!dados.dvOk) {
+    info.textContent = 'Dígito verificador não confere — revise o número';
+    info.className = 'barcode-info err';
+  } else {
+    const partes = [dados.emissor];
+    if (dados.valor) partes.push(fmt(dados.valor));
+    if (dados.vencimento) partes.push('vence ' + dados.vencimento.split('-').reverse().join('/'));
+    info.textContent = partes.join(' · ');
+    info.className = 'barcode-info';
+    if (preencher) {
+      if (dados.valor) document.getElementById('f-valor').value = dados.valor.toFixed(2);
+      if (dados.vencimento) {
+        document.getElementById('f-venc').value = dados.vencimento;
+        document.getElementById('f-competencia').value = dados.vencimento.slice(0, 7);
+      }
+    }
+  }
   box.style.display = 'block';
 }
 
@@ -673,7 +761,7 @@ async function copiarCodigoBarras() {
   catch { toast('Não foi possível copiar.', 'err'); }
 }
 
-document.getElementById('f-codbarras').addEventListener('input', atualizarCodigoBarras);
+document.getElementById('f-codbarras').addEventListener('input', () => atualizarCodigoBarras(true));
 
 document.getElementById('f-recorrencia').addEventListener('change', function() {
   document.getElementById('parcelas-field').style.display = this.value === 'parcelada' ? 'block' : 'none';
