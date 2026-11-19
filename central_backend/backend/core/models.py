@@ -119,6 +119,7 @@ class Conta(Base):
 
     origem = Column(String, nullable=True)
     forma_pagamento = Column(String, nullable=True)
+    codigo_barras = Column(String, nullable=True)  # código de barras / linha digitável (só dígitos)
 
     # Chaves Estrangeiras
     user_id = Column(Integer, ForeignKey('users.id', ondelete="CASCADE"), nullable=True)

@@ -22,6 +22,22 @@ class TestCriarConta:
         assert data["valor"] == 200.0
         assert "id" in data
 
+    def test_criar_conta_com_codigo_barras(self, client, auth_headers):
+        linha = "34191.79001 01043.510047 91020.150008 1 84410000020000"
+        res = client.post("/contas/", json={**CONTA_BASE, "codigo_barras": linha}, headers=auth_headers)
+        assert res.status_code == 201
+        data = res.json()
+        assert data["codigo_barras"] == "34191790010104351004791020150008184410000020000"
+
+        res = client.put(f"/contas/{data['id']}", json={**CONTA_BASE, "codigo_barras": ""}, headers=auth_headers)
+        assert res.status_code == 200
+        assert res.json()["codigo_barras"] is None
+
+    def test_criar_conta_sem_codigo_barras(self, client, auth_headers):
+        res = client.post("/contas/", json=CONTA_BASE, headers=auth_headers)
+        assert res.status_code == 201
+        assert res.json()["codigo_barras"] is None
+
     def test_criar_conta_sem_auth(self, client):
         res = client.post("/contas/", json=CONTA_BASE)
         assert res.status_code == 401

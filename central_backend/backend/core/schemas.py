@@ -1,4 +1,5 @@
-from pydantic import BaseModel, EmailStr, ConfigDict
+import re
+from pydantic import BaseModel, EmailStr, ConfigDict, field_validator
 from pydantic import BaseModel, EmailStr
 from typing import Optional, List
 from datetime import date
@@ -92,6 +93,15 @@ class ContaCreate(BaseModel):
     total_parcelas: Optional[int] = None
     mes_seguinte_processado: Optional[int] = None
     categoria_id: Optional[int] = None
+    codigo_barras: Optional[str] = None
+
+    @field_validator("codigo_barras", mode="before")
+    @classmethod
+    def _normalizar_codigo_barras(cls, v):
+        if v is None:
+            return None
+        digitos = re.sub(r"\D", "", str(v))
+        return digitos or None
 
 class ContaResponse(ORMBase):
     id: int
@@ -106,6 +116,7 @@ class ContaResponse(ORMBase):
     total_parcelas: Optional[int]
     mes_seguinte_processado: Optional[int]
     categoria_id: Optional[int]
+    codigo_barras: Optional[str] = None
     user_id: int
 
 class MigrarContasRequest(BaseModel):

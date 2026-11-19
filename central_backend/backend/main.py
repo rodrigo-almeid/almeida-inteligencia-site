@@ -29,6 +29,24 @@ from backend.agendamento.routers import (
 
 models.Base.metadata.create_all(bind=engine)
 
+
+def _migrar_colunas_novas():
+    """Adiciona colunas novas em tabelas já existentes (create_all não altera tabelas)."""
+    from sqlalchemy import inspect, text
+    novas = {"contas": {"codigo_barras": "VARCHAR"}}
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for tabela, colunas in novas.items():
+            if not insp.has_table(tabela):
+                continue
+            existentes = {c["name"] for c in insp.get_columns(tabela)}
+            for nome, tipo in colunas.items():
+                if nome not in existentes:
+                    conn.execute(text(f"ALTER TABLE {tabela} ADD COLUMN {nome} {tipo}"))
+
+
+_migrar_colunas_novas()
+
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from backend.core.rate_limit import limiter
