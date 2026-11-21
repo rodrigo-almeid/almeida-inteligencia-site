@@ -33,28 +33,35 @@ def enviar_backup_financeiro():
             print("[cron] backup financeiro: nenhum usuário financeiro encontrado")
             return
 
+        # Agrupa por destinatário: com BACKUP_EMAIL_RECIPIENT definido, todos os
+        # usuários caem no mesmo endereço e devem gerar UM único e-mail por dia.
+        por_destinatario: dict[str, list] = {}
         for user in usuarios:
-            recipient = recipient_fixo or user.email
+            por_destinatario.setdefault(recipient_fixo or user.email, []).append(user)
+
+        assunto = f"[Backup] Financeiro — {MESES[mes - 1]} {ano} — {hoje.strftime('%d/%m/%Y')}"
+        for recipient, users in por_destinatario.items():
             try:
-                excel_bytes = gerar_excel_contas(db, user, mes, ano, subtitulo="Backup diário —")
-                fname = f"backup_financeiro_{ano}_{mes:02d}_{hoje.strftime('%d')}.xlsx"
+                anexos = []
+                for user in users:
+                    excel_bytes = gerar_excel_contas(db, user, mes, ano, subtitulo="Backup diário —")
+                    sufixo = f"_{user.email.split('@')[0]}" if len(users) > 1 else ""
+                    fname = f"backup_financeiro_{ano}_{mes:02d}_{hoje.strftime('%d')}{sufixo}.xlsx"
+                    anexos.append((fname, excel_bytes, XLSX_MIME))
+
+                lista = "\n".join(f"  - {u.email}" for u in users)
                 body = (
                     f"Backup automático das contas financeiras.\n\n"
-                    f"Usuário: {user.email}\n"
+                    f"Usuários:\n{lista}\n"
                     f"Competência: {MESES[mes - 1]} {ano}\n"
                     f"Gerado em: {hoje.strftime('%d/%m/%Y')}\n\n"
                     f"---\nAlmeida Inteligência · Backup Diário"
                 )
-                enviar_email(
-                    recipient,
-                    f"[Backup] Financeiro — {MESES[mes - 1]} {ano} — {hoje.strftime('%d/%m/%Y')}",
-                    body,
-                    anexos=[(fname, excel_bytes, XLSX_MIME)],
-                )
-                print(f"[cron] backup financeiro enviado: {user.email} → {recipient}")
+                enviar_email(recipient, assunto, body, anexos=anexos)
+                print(f"[cron] backup financeiro enviado: {len(users)} usuário(s) → {recipient}")
 
             except Exception as e:
-                print(f"[cron] erro backup financeiro user {user.email}: {e}")
+                print(f"[cron] erro backup financeiro para {recipient}: {e}")
 
     finally:
         db.close()

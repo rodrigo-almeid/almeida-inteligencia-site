@@ -109,6 +109,13 @@ class TestBackupDiario:
         mock_env = self._rodar(db)
         assert mock_env.call_args.args[0] == "backup@x.com"
 
+    def test_recipient_fixo_envia_um_unico_email(self, db, user, user2, smtp_env, monkeypatch):
+        monkeypatch.setenv("BACKUP_EMAIL_RECIPIENT", "backup@x.com")
+        mock_env = self._rodar(db)
+        mock_env.assert_called_once()
+        assert mock_env.call_args.args[0] == "backup@x.com"
+        assert len(mock_env.call_args.kwargs["anexos"]) == 2
+
     def test_pula_sem_smtp(self, db, user, sem_smtp):
         mock_env = self._rodar(db)
         mock_env.assert_not_called()
