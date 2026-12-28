@@ -29,6 +29,19 @@ class Perfil(Base):
 # BLOCO 1: AUTENTICAÇÃO E GERENCIADOR DE SENHAS
 # =====================================================================
 
+class ChaveFinanceira(Base):
+    __tablename__ = "chaves_financeiras"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    nome = Column(String(80), nullable=False)
+    digest = Column(String(64), unique=True, nullable=False)
+    escopos = Column(String(160), nullable=False)
+    criada_em = Column(DateTime, nullable=False)
+    expira_em = Column(DateTime, nullable=False)
+    revogada_em = Column(DateTime)
+
+
 class User(Base):
     __tablename__ = 'users'
 

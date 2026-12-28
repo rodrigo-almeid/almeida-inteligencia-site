@@ -4,12 +4,11 @@ from typing import List
 
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
 router = APIRouter(
     prefix="/pagamentos-fatura",
     tags=["Pagamentos Parciais de Fatura"],
-    dependencies=[Depends(require_perfil("automacao_financeira"))],
 )
 
 
@@ -17,7 +16,7 @@ router = APIRouter(
 def listar_pagamentos(
     fatura_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:ler")),
 ):
     return (
         db.query(models.PagamentoFatura)
@@ -34,7 +33,7 @@ def listar_pagamentos(
 def registrar_pagamento(
     pagamento: schemas.PagamentoFaturaCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:pagar")),
 ):
     fatura = db.query(models.FaturaCartao).filter(
         models.FaturaCartao.id == pagamento.fatura_id,
@@ -56,7 +55,7 @@ def registrar_pagamento(
 def remover_pagamento(
     pagamento_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     pagamento = db.query(models.PagamentoFatura).filter(
         models.PagamentoFatura.id == pagamento_id,

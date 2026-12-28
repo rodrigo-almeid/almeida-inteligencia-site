@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import Request, APIRouter, Depends, HTTPException, status
 from sqlalchemy import extract, or_, and_
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -7,9 +7,9 @@ from datetime import date
 
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
-router = APIRouter(prefix="/contas", tags=["Contas"], dependencies=[Depends(require_perfil("automacao_financeira"))])
+router = APIRouter(prefix="/contas", tags=["Contas"])
 
 
 def somar_meses(data_original: date, meses_a_somar: int) -> date:
@@ -23,8 +23,20 @@ def somar_meses(data_original: date, meses_a_somar: int) -> date:
 
 
 @router.post("/", response_model=schemas.ContaResponse, status_code=status.HTTP_201_CREATED)
-def criar_conta(conta: schemas.ContaCreate, db: Session = Depends(get_db),
-                current_user: models.User = Depends(get_current_user)):
+def criar_conta(request: Request, conta: schemas.ContaCreate, db: Session = Depends(get_db),
+                current_user: models.User = Depends(acesso("contas:criar"))):
+    escopos = getattr(request.state, "escopos_chave", None)
+    if escopos is not None:
+        if conta.status is None:
+            conta.status = "pendente"
+        if conta.status not in ("pendente", "vencida", "paga"):
+            raise HTTPException(400, "Status inválido")
+        if conta.status == "paga" and "contas:baixar" not in escopos:
+            raise HTTPException(403, "Escopo necessário: contas:baixar")
+    if conta.categoria_id is not None and not db.query(models.Categoria).filter_by(
+        id=conta.categoria_id, user_id=current_user.id
+    ).first():
+        raise HTTPException(404, "Categoria não encontrada")
     dados_conta = conta.model_dump()
     dados_conta["user_id"] = current_user.id
 
@@ -59,7 +71,7 @@ def criar_conta(conta: schemas.ContaCreate, db: Session = Depends(get_db),
 
 @router.post("/migrar", response_model=schemas.MigrarContasResponse)
 def migrar_contas(payload: schemas.MigrarContasRequest, db: Session = Depends(get_db),
-                   current_user: models.User = Depends(get_current_user)):
+                   current_user: models.User = Depends(somente_jwt)):
     """Duplica as contas selecionadas para o mês seguinte (mesmo valor, vencimento +1 mês,
     competência +1 mês), deixando a conta original intacta no mês atual."""
     contas = db.query(models.Conta).filter(
@@ -110,7 +122,7 @@ async def listar_contas(
         mes: Optional[int] = None,
         ano: Optional[int] = None,
         db: Session = Depends(get_db),
-        current_user: models.User = Depends(get_current_user)
+        current_user: models.User = Depends(acesso("contas:ler"))
 ):
     # 1. Começa por buscar apenas as contas do utilizador logado (Segurança)
     query = db.query(models.Conta).filter(models.Conta.user_id == current_user.id)
@@ -140,7 +152,7 @@ async def listar_contas(
 
 @router.put("/{conta_id}", response_model=schemas.ContaResponse)
 def atualizar_conta(conta_id: int, conta_atualizada: schemas.ContaCreate, db: Session = Depends(get_db),
-                    current_user: models.User = Depends(get_current_user)):
+                    current_user: models.User = Depends(somente_jwt)):
     conta = db.query(models.Conta).filter(
         models.Conta.id == conta_id,
         models.Conta.user_id == current_user.id
@@ -158,7 +170,7 @@ def atualizar_conta(conta_id: int, conta_atualizada: schemas.ContaCreate, db: Se
 
 
 @router.delete("/{conta_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar_conta(conta_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+def eliminar_conta(conta_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(somente_jwt)):
     conta = db.query(models.Conta).filter(
         models.Conta.id == conta_id,
         models.Conta.user_id == current_user.id
@@ -170,3 +182,16 @@ def eliminar_conta(conta_id: int, db: Session = Depends(get_db), current_user: m
     db.delete(conta)
     db.commit()
     return {"mensagem": "Conta eliminada com sucesso"}
+
+@router.post("/{conta_id}/baixar", response_model=schemas.ContaResponse)
+def baixar_conta(conta_id: int, db: Session = Depends(get_db),
+                 current_user: models.User = Depends(acesso("contas:baixar"))):
+    """Marca como paga sem alterar os demais campos. Repetir mantém a mesma baixa."""
+    conta = db.query(models.Conta).filter_by(id=conta_id, user_id=current_user.id).first()
+    if not conta:
+        raise HTTPException(404, "Conta não encontrada")
+    if conta.status != "paga":
+        conta.status = "paga"
+        db.commit()
+        db.refresh(conta)
+    return conta

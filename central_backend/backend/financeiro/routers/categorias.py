@@ -5,14 +5,14 @@ from typing import List
 from fastapi import Depends
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
-router = APIRouter(prefix="/categorias", tags=["Categorias"], dependencies=[Depends(require_perfil("automacao_financeira"))])
+router = APIRouter(prefix="/categorias", tags=["Categorias"])
 
 
 @router.post("/", response_model=schemas.CategoriaResponse, status_code=status.HTTP_201_CREATED)
 def criar_categoria(categoria: schemas.CategoriaCreate, db: Session = Depends(get_db),
-                    current_user: models.User = Depends(get_current_user)):
+                    current_user: models.User = Depends(somente_jwt)):
     nome_formatado = categoria.nome.strip().capitalize()
 
     # Verifica duplicado APENAS para o usuário logado
@@ -33,13 +33,13 @@ def criar_categoria(categoria: schemas.CategoriaCreate, db: Session = Depends(ge
 
 
 @router.get("/", response_model=List[schemas.CategoriaResponse])
-def listar_categorias(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+def listar_categorias(db: Session = Depends(get_db), current_user: models.User = Depends(acesso("contas:ler"))):
     return db.query(models.Categoria).filter(models.Categoria.user_id == current_user.id).all()
 
 
 @router.delete("/{categoria_id}")
 def deletar_categoria(categoria_id: int, db: Session = Depends(get_db),
-                      current_user: models.User = Depends(get_current_user)):
+                      current_user: models.User = Depends(somente_jwt)):
     categoria = db.query(models.Categoria).filter(
         models.Categoria.id == categoria_id,
         models.Categoria.user_id == current_user.id

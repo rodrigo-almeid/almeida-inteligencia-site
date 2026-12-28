@@ -6,12 +6,11 @@ from typing import List
 
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
 router = APIRouter(
     prefix="/itens-fatura",
     tags=["Itens de Fatura"],
-    dependencies=[Depends(require_perfil("automacao_financeira"))],
 )
 
 _SUFIXO_PARCELA = re.compile(r'\s*\(\d+/\d+\)$')
@@ -101,7 +100,7 @@ def _cancelar_futuras(db: Session, grupo_id: int, apos_parcela: int, user_id: in
 def listar_itens(
     fatura_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:ler")),
 ):
     return (
         db.query(models.ItemFatura)
@@ -118,8 +117,12 @@ def listar_itens(
 def criar_item(
     item: schemas.ItemFaturaCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:lancar")),
 ):
+    if item.categoria_id is not None and not db.query(models.Categoria).filter_by(
+        id=item.categoria_id, user_id=current_user.id
+    ).first():
+        raise HTTPException(404, "Categoria não encontrada")
     fatura = db.query(models.FaturaCartao).filter(
         models.FaturaCartao.id == item.fatura_id,
         models.FaturaCartao.user_id == current_user.id,
@@ -159,7 +162,7 @@ def atualizar_item(
     item_id: int,
     dados: schemas.ItemFaturaUpdate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     item = db.query(models.ItemFatura).filter(
         models.ItemFatura.id == item_id,
@@ -212,7 +215,7 @@ def deletar_item(
     item_id: int,
     cancelar_futuras: bool = Query(default=False),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     item = db.query(models.ItemFatura).filter(
         models.ItemFatura.id == item_id,

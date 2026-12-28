@@ -1,0 +1,4547 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Almeida Inteligência | Contas e Cartão",
+    "version": "1.1.0",
+    "description": "Contrato do código local das telas /financeiro/contas.html e /financeiro/cartao.html. IDs e dados fictícios. Use os caminhos com as barras finais indicadas.\n\n## Integração por chave\nEm Contas → Chaves de API, escolha permissões e validade (1 a 365 dias, padrão 90). Guarde o segredo exibido uma vez em um cofre de credenciais. Envie apenas X-API-Key: <CHAVE> sem Bearer. A chave é pessoal, requer perfil automacao_financeira e é conferida a cada chamada. O servidor armazena o hash e registra o ID e a operação no log. Para rotacionar, gere outra chave, atualize a integração, teste a leitura e revogue a anterior. Não envie o segredo na URL ou no chat.\n\nPara o agente de contas, conceda contas:ler, contas:criar e contas:baixar. Use GET /contas/, POST /contas/ e POST /contas/{conta_id}/baixar sem corpo. O último é idempotente e só altera status. O PUT continua exclusivo de JWT. Escopos de cartão são independentes. Operações sem a alternativa ChaveFinanceira exigem JWT, exceto o login público. Respostas 401 indicam chave inválida, expirada ou revogada. 403 indica falta de perfil ou escopo. Não combine JWT com chave.\n\n## Acesso por JWT\nPOST /auth/login recebe formulário com e-mail em username e senha em password. Envie Authorization: Bearer <JWT> ao usar JWT. JWT HS256 com sub (e-mail) e exp, válido por 15 minutos no login atual. Sem rota de refresh. Após expirar, autentique novamente. O portal também possui SSO. O perfil automacao_financeira é exigido. Login limitado a 10 requisições por minuto por endereço remoto visto pelo servidor. Sem limite explícito nas demais operações deste contrato.\n\n## Dados e duplicidade\nDatas YYYY-MM-DD, competência YYYY-MM. Valores em reais (BRL), números JSON em unidades, por exemplo 89.90 para R$ 89,90. O backend usa float. Não há Idempotency-Key nem restrição de unicidade para lançamentos. Registre um identificador externo e o ID retornado no cliente. Antes de repetir um POST após falha, reconcilie descrição, vencimento, valor, natureza, competência e parcela. Confirme coincidências ambíguas. Migração e pagamentos também podem se repetir.\n\n## Teste controlado\nNenhum sandbox público identificado. Em usuário de teste com o perfil financeiro, envie o exemplo de criação com descrição TESTE-<UUID> exclusiva, sem categoria, recorrência unica e valor 0.01. Guarde o id retornado, confira na lista, execute a baixa e com JWT exclua somente esse id com DELETE /contas/{conta_id}. Espere 204 e confira a ausência na lista. Em produção esses dados afetam totais até a exclusão."
+  },
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Autenticação"
+        ],
+        "summary": "Login",
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_login_auth_login_post"
+              },
+              "example": {
+                "username": "agente@example.com",
+                "password": "<SENHA>"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                },
+                "example": {
+                  "access_token": "<JWT>",
+                  "token_type": "bearer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "username"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Credenciais inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Credenciais inválidas"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de login excedido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Rate limit exceeded: 10 per 1 minute"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "description": "Formulário application/x-www-form-urlencoded. Use o e-mail em username. O campo scope não restringe o acesso."
+      }
+    },
+    "/contas/": {
+      "post": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Criar Conta",
+        "operationId": "criar_conta_contas__post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContaCreate"
+              },
+              "example": {
+                "descricao": "Internet residencial",
+                "valor": 89.9,
+                "vencimento": "2026-05-10",
+                "competencia": "2026-05",
+                "natureza": "despesa",
+                "status": "pendente",
+                "tipo_recorrencia": "unica",
+                "parcela_atual": null,
+                "total_parcelas": null,
+                "mes_seguinte_processado": 0,
+                "categoria_id": 3,
+                "codigo_barras": null
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaResponse"
+                },
+                "example": {
+                  "descricao": "Internet residencial",
+                  "valor": 89.9,
+                  "vencimento": "2026-05-10",
+                  "competencia": "2026-05",
+                  "natureza": "despesa",
+                  "status": "pendente",
+                  "tipo_recorrencia": "unica",
+                  "parcela_atual": null,
+                  "total_parcelas": null,
+                  "mes_seguinte_processado": 0,
+                  "categoria_id": 3,
+                  "codigo_barras": null,
+                  "id": 21,
+                  "user_id": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: contas:criar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: contas:criar"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Categoria não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Categoria não encontrada"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: contas:criar. Obrigatórios somente descricao, vencimento e valor. Envie status explicitamente. parcelada com total_parcelas > 1 gera todos os meses pelo mesmo valor, ajustando o dia ao fim do mês e retornando só a primeira parcela. mensal cria um registro nesta chamada. Com chave, status omitido vira pendente. Aceita pendente, vencida e paga. Para criar já paga, exige também contas:baixar.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "contas:criar"
+      },
+      "get": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Listar Contas",
+        "operationId": "listar_contas_contas__get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContaResponse"
+                  },
+                  "title": "Response Listar Contas Contas  Get"
+                },
+                "example": [
+                  {
+                    "descricao": "Internet residencial",
+                    "valor": 89.9,
+                    "vencimento": "2026-05-10",
+                    "competencia": "2026-05",
+                    "natureza": "despesa",
+                    "status": "pendente",
+                    "tipo_recorrencia": "unica",
+                    "parcela_atual": null,
+                    "total_parcelas": null,
+                    "mes_seguinte_processado": 0,
+                    "categoria_id": 3,
+                    "codigo_barras": null,
+                    "id": 21,
+                    "user_id": 1
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "mes"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: contas:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: contas:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: contas:ler. Informe mes e ano juntos. A consulta usa competência e só considera vencimento quando competência é nula. Sem o par, retorna todas. Sem paginação, busca por descrição, status, intervalo de vencimento ou GET por ID. Para período exato, liste sem filtro e filtre vencimento localmente. Localize por id na lista.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "contas:ler"
+      }
+    },
+    "/contas/migrar": {
+      "post": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Migrar Contas",
+        "description": "Duplica as contas selecionadas para o mês seguinte (mesmo valor, vencimento +1 mês,\ncompetência +1 mês), deixando a conta original intacta no mês atual. Copia somente IDs encontrados do usuário. As cópias ficam pendentes e sem código de barras.",
+        "operationId": "migrar_contas_contas_migrar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrarContasRequest"
+              },
+              "example": {
+                "conta_ids": [
+                  21
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrarContasResponse"
+                },
+                "example": {
+                  "migradas": 1,
+                  "novas_contas": [
+                    {
+                      "descricao": "Internet residencial",
+                      "valor": 89.9,
+                      "vencimento": "2026-06-10",
+                      "competencia": "2026-06",
+                      "natureza": "despesa",
+                      "status": "pendente",
+                      "tipo_recorrencia": "unica",
+                      "parcela_atual": null,
+                      "total_parcelas": null,
+                      "mes_seguinte_processado": 0,
+                      "categoria_id": 3,
+                      "codigo_barras": null,
+                      "id": 22,
+                      "user_id": 1
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nenhuma conta encontrada para migrar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Nenhuma conta encontrada para migrar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contas/{conta_id}": {
+      "put": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Editar ou dar baixa em uma conta",
+        "operationId": "atualizar_conta_contas__conta_id__put",
+        "parameters": [
+          {
+            "name": "conta_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conta Id"
+            },
+            "example": 21
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContaCreate"
+              },
+              "examples": {
+                "baixa": {
+                  "value": {
+                    "descricao": "Internet residencial",
+                    "valor": 89.9,
+                    "vencimento": "2026-05-10",
+                    "competencia": "2026-05",
+                    "natureza": "despesa",
+                    "status": "paga",
+                    "tipo_recorrencia": "unica",
+                    "parcela_atual": null,
+                    "total_parcelas": null,
+                    "mes_seguinte_processado": 0,
+                    "categoria_id": 3,
+                    "codigo_barras": null
+                  }
+                },
+                "edicao": {
+                  "value": {
+                    "descricao": "Internet residencial",
+                    "valor": 92.5,
+                    "vencimento": "2026-05-10",
+                    "competencia": "2026-05",
+                    "natureza": "despesa",
+                    "status": "pendente",
+                    "tipo_recorrencia": "unica",
+                    "parcela_atual": null,
+                    "total_parcelas": null,
+                    "mes_seguinte_processado": 0,
+                    "categoria_id": 3,
+                    "codigo_barras": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaResponse"
+                },
+                "examples": {
+                  "baixa": {
+                    "value": {
+                      "descricao": "Internet residencial",
+                      "valor": 89.9,
+                      "vencimento": "2026-05-10",
+                      "competencia": "2026-05",
+                      "natureza": "despesa",
+                      "status": "paga",
+                      "tipo_recorrencia": "unica",
+                      "parcela_atual": null,
+                      "total_parcelas": null,
+                      "mes_seguinte_processado": 0,
+                      "categoria_id": 3,
+                      "codigo_barras": null,
+                      "id": 21,
+                      "user_id": 1
+                    }
+                  },
+                  "edicao": {
+                    "value": {
+                      "descricao": "Internet residencial",
+                      "valor": 92.5,
+                      "vencimento": "2026-05-10",
+                      "competencia": "2026-05",
+                      "natureza": "despesa",
+                      "status": "pendente",
+                      "tipo_recorrencia": "unica",
+                      "parcela_atual": null,
+                      "total_parcelas": null,
+                      "mes_seguinte_processado": 0,
+                      "categoria_id": 3,
+                      "codigo_barras": null,
+                      "id": 21,
+                      "user_id": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Conta não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Conta não encontrada"
+                }
+              }
+            }
+          }
+        },
+        "description": "Releia a conta na lista, confira o ID e se já está paga. Copie os campos de ContaCreate e altere apenas status para paga. O PUT substitui inclusive opcionais omitidos por null. Não há registro de data de pagamento, valor pago ou forma de pagamento nesta operação. valor é o valor da conta. origem e forma_pagamento são internos. Não há cadastro separado de bancos ou meios de pagamento nestas telas."
+      },
+      "delete": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Eliminar Conta",
+        "operationId": "eliminar_conta_contas__conta_id__delete",
+        "parameters": [
+          {
+            "name": "conta_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conta Id"
+            },
+            "example": 21
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 sem corpo"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "conta_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Conta não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Conta não encontrada"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cartoes/": {
+      "get": {
+        "tags": [
+          "Cartões"
+        ],
+        "summary": "Listar Cartoes",
+        "operationId": "listar_cartoes_cartoes__get",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CartaoResponse"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Cartoes Cartoes  Get"
+                },
+                "example": [
+                  {
+                    "nome": "Cartão exemplo",
+                    "ultimos_digitos": "0123",
+                    "limite": 2000,
+                    "dia_fechamento": 25,
+                    "dia_vencimento": 5,
+                    "id": 4,
+                    "user_id": 1,
+                    "ativo": true
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: cartao:ler. Lista apenas cartões ativos.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:ler"
+      },
+      "post": {
+        "tags": [
+          "Cartões"
+        ],
+        "summary": "Criar Cartao",
+        "operationId": "criar_cartao_cartoes__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CartaoCreate"
+              },
+              "example": {
+                "nome": "Cartão exemplo",
+                "ultimos_digitos": "0123",
+                "limite": 2000,
+                "dia_fechamento": 25,
+                "dia_vencimento": 5
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartaoResponse"
+                },
+                "example": {
+                  "nome": "Cartão exemplo",
+                  "ultimos_digitos": "0123",
+                  "limite": 2000,
+                  "dia_fechamento": 25,
+                  "dia_vencimento": 5,
+                  "id": 4,
+                  "user_id": 1,
+                  "ativo": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cartoes/{cartao_id}": {
+      "put": {
+        "tags": [
+          "Cartões"
+        ],
+        "summary": "Atualizar Cartao",
+        "operationId": "atualizar_cartao_cartoes__cartao_id__put",
+        "parameters": [
+          {
+            "name": "cartao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cartao Id"
+            },
+            "example": 4
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CartaoCreate"
+              },
+              "example": {
+                "nome": "Cartão exemplo",
+                "ultimos_digitos": "0123",
+                "limite": 2000,
+                "dia_fechamento": 25,
+                "dia_vencimento": 5
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartaoResponse"
+                },
+                "example": {
+                  "nome": "Cartão exemplo",
+                  "ultimos_digitos": "0123",
+                  "limite": 2000,
+                  "dia_fechamento": 25,
+                  "dia_vencimento": 5,
+                  "id": 4,
+                  "user_id": 1,
+                  "ativo": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cartão não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Cartão não encontrado"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Cartões"
+        ],
+        "summary": "Desativar Cartao",
+        "operationId": "desativar_cartao_cartoes__cartao_id__delete",
+        "parameters": [
+          {
+            "name": "cartao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cartao Id"
+            },
+            "example": 4
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 sem corpo"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "cartao_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cartão não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Cartão não encontrado"
+                }
+              }
+            }
+          }
+        },
+        "description": "Desativa o cartão (ativo=false)."
+      }
+    },
+    "/categorias/": {
+      "get": {
+        "tags": [
+          "Categorias"
+        ],
+        "summary": "Listar Categorias",
+        "operationId": "listar_categorias_categorias__get",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CategoriaResponse"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Categorias Categorias  Get"
+                },
+                "example": [
+                  {
+                    "nome": "Casa",
+                    "id": 3,
+                    "user_id": 1
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: contas:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: contas:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "contas:ler",
+        "description": "Escopo da chave: contas:ler. "
+      },
+      "post": {
+        "tags": [
+          "Categorias"
+        ],
+        "summary": "Criar Categoria",
+        "operationId": "criar_categoria_categorias__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoriaCreate"
+              },
+              "example": {
+                "nome": "Casa"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoriaResponse"
+                },
+                "example": {
+                  "nome": "Casa",
+                  "id": 3,
+                  "user_id": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Esta categoria já existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Esta categoria já existe."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/itens-fatura/": {
+      "get": {
+        "tags": [
+          "Itens de Fatura"
+        ],
+        "summary": "Listar Itens",
+        "operationId": "listar_itens_itens_fatura__get",
+        "parameters": [
+          {
+            "name": "fatura_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fatura Id"
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemFaturaResponse"
+                  },
+                  "title": "Response Listar Itens Itens Fatura  Get"
+                },
+                "example": [
+                  {
+                    "descricao": "Luminária",
+                    "valor": 120,
+                    "data_compra": "2026-05-04",
+                    "categoria_id": 3,
+                    "total_parcelas": null,
+                    "parcela_atual": null,
+                    "id": 7,
+                    "user_id": 1,
+                    "fatura_id": 8,
+                    "categoria": {
+                      "nome": "Casa",
+                      "id": 3,
+                      "user_id": 1
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "fatura_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:ler",
+        "description": "Escopo da chave: cartao:ler. "
+      },
+      "post": {
+        "tags": [
+          "Itens de Fatura"
+        ],
+        "summary": "Criar Item",
+        "operationId": "criar_item_itens_fatura__post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemFaturaCreate"
+              },
+              "example": {
+                "descricao": "Luminária",
+                "valor": 120,
+                "data_compra": "2026-05-04",
+                "categoria_id": 3,
+                "total_parcelas": null,
+                "parcela_atual": null,
+                "fatura_id": 8
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemFaturaResponse"
+                },
+                "example": {
+                  "descricao": "Luminária",
+                  "valor": 120,
+                  "data_compra": "2026-05-04",
+                  "categoria_id": 3,
+                  "total_parcelas": null,
+                  "parcela_atual": null,
+                  "id": 7,
+                  "user_id": 1,
+                  "fatura_id": 8,
+                  "categoria": {
+                    "nome": "Casa",
+                    "id": 3,
+                    "user_id": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:lancar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:lancar"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Fatura não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura não encontrada"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura fechada — reabra para adicionar itens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura fechada — reabra para adicionar itens"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: cartao:lancar. Valor por parcela. Parcelamento pode gerar itens futuros e a edição pode alterar a série.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:lancar"
+      }
+    },
+    "/itens-fatura/{item_id}": {
+      "put": {
+        "tags": [
+          "Itens de Fatura"
+        ],
+        "summary": "Atualizar Item",
+        "operationId": "atualizar_item_itens_fatura__item_id__put",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            },
+            "example": 7
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemFaturaUpdate"
+              },
+              "example": {
+                "descricao": "Luminária",
+                "valor": 120,
+                "data_compra": "2026-05-04",
+                "categoria_id": 3,
+                "total_parcelas": null,
+                "parcela_atual": null
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemFaturaResponse"
+                },
+                "example": {
+                  "descricao": "Luminária",
+                  "valor": 120,
+                  "data_compra": "2026-05-04",
+                  "categoria_id": 3,
+                  "total_parcelas": null,
+                  "parcela_atual": null,
+                  "id": 7,
+                  "user_id": 1,
+                  "fatura_id": 8,
+                  "categoria": {
+                    "nome": "Casa",
+                    "id": 3,
+                    "user_id": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Item não encontrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura fechada — reabra para editar itens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura fechada — reabra para editar itens"
+                }
+              }
+            }
+          }
+        },
+        "description": "Valor por parcela. Parcelamento pode gerar itens futuros e a edição pode alterar a série."
+      },
+      "delete": {
+        "tags": [
+          "Itens de Fatura"
+        ],
+        "summary": "Deletar Item",
+        "operationId": "deletar_item_itens_fatura__item_id__delete",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            },
+            "example": 7
+          },
+          {
+            "name": "cancelar_futuras",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Cancelar Futuras"
+            },
+            "example": false
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 sem corpo"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "item_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Item não encontrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura fechada — reabra para remover itens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura fechada — reabra para remover itens"
+                }
+              }
+            }
+          }
+        },
+        "description": "cancelar_futuras=true remove também parcelas futuras do grupo em faturas abertas."
+      }
+    },
+    "/pagamentos-fatura/": {
+      "get": {
+        "tags": [
+          "Pagamentos Parciais de Fatura"
+        ],
+        "summary": "Listar Pagamentos",
+        "operationId": "listar_pagamentos_pagamentos_fatura__get",
+        "parameters": [
+          {
+            "name": "fatura_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fatura Id"
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PagamentoFaturaResponse"
+                  },
+                  "title": "Response Listar Pagamentos Pagamentos Fatura  Get"
+                },
+                "example": [
+                  {
+                    "fatura_id": 8,
+                    "valor": 20,
+                    "data_pagamento": "2026-05-12",
+                    "id": 9,
+                    "user_id": 1
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "fatura_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:ler",
+        "description": "Escopo da chave: cartao:ler. "
+      },
+      "post": {
+        "tags": [
+          "Pagamentos Parciais de Fatura"
+        ],
+        "summary": "Registrar Pagamento",
+        "operationId": "registrar_pagamento_pagamentos_fatura__post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PagamentoFaturaCreate"
+              },
+              "example": {
+                "fatura_id": 8,
+                "valor": 20,
+                "data_pagamento": "2026-05-12"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagamentoFaturaResponse"
+                },
+                "example": {
+                  "fatura_id": 8,
+                  "valor": 20,
+                  "data_pagamento": "2026-05-12",
+                  "id": 9,
+                  "user_id": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "valor"
+                      ],
+                      "msg": "Field required",
+                      "input": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:pagar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:pagar"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Fatura não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura não encontrada"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura fechada — reabra para registrar pagamentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura fechada — reabra para registrar pagamentos"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: cartao:pagar. Pagamento de fatura aberta, separado da baixa de conta. Usa valor em BRL e data_pagamento, sem forma de pagamento.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:pagar"
+      }
+    },
+    "/pagamentos-fatura/{pagamento_id}": {
+      "delete": {
+        "tags": [
+          "Pagamentos Parciais de Fatura"
+        ],
+        "summary": "Remover Pagamento",
+        "operationId": "remover_pagamento_pagamentos_fatura__pagamento_id__delete",
+        "parameters": [
+          {
+            "name": "pagamento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Pagamento Id"
+            },
+            "example": 9
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 sem corpo"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "pagamento_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pagamento não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Pagamento não encontrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura fechada — reabra para remover pagamentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura fechada — reabra para remover pagamentos"
+                }
+              }
+            }
+          }
+        },
+        "description": "Pagamento de fatura aberta, separado da baixa de conta. Usa valor em BRL e data_pagamento, sem forma de pagamento."
+      }
+    },
+    "/faturas/": {
+      "get": {
+        "tags": [
+          "Faturas Cartão"
+        ],
+        "summary": "Buscar Ou Criar Fatura",
+        "operationId": "buscar_ou_criar_fatura_faturas__get",
+        "parameters": [
+          {
+            "name": "cartao_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cartao Id"
+            },
+            "example": 4
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaturaCartaoResponse"
+                },
+                "example": {
+                  "id": 8,
+                  "user_id": 1,
+                  "cartao_id": 4,
+                  "mes_referencia": "2026-05",
+                  "valor_total": 120,
+                  "conta_id": null,
+                  "status": "aberta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "cartao_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:ler"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cartão não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Cartão não encontrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "description": "Com chave, cartao:ler consulta fatura existente. Para criar uma ausente, exige também cartao:lancar. Sem essa permissão retorna 404. Com JWT cria automaticamente.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:ler"
+      }
+    },
+    "/faturas/resumo-mes": {
+      "get": {
+        "tags": [
+          "Faturas Cartão"
+        ],
+        "summary": "Resumo Mes Cartoes",
+        "operationId": "resumo_mes_cartoes_faturas_resumo_mes_get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resumo"
+                },
+                "example": {
+                  "mes": "2026-05",
+                  "total_geral": 100.0,
+                  "total_aberto": 100.0,
+                  "faturas_abertas": 1,
+                  "faturas_fechadas": 0
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "mes"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: cartao:ler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: cartao:ler"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          }
+        },
+        "description": "Escopo da chave: cartao:ler. total_aberto soma saldos não negativos após pagamentos. total_geral acrescenta o valor bruto das fechadas.",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "x-escopo": "cartao:ler"
+      }
+    },
+    "/faturas/{fatura_id}/fechar": {
+      "post": {
+        "tags": [
+          "Faturas Cartão"
+        ],
+        "summary": "Fechar Fatura",
+        "operationId": "fechar_fatura_faturas__fatura_id__fechar_post",
+        "parameters": [
+          {
+            "name": "fatura_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fatura Id"
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaturaCartaoResponse"
+                },
+                "example": {
+                  "id": 8,
+                  "user_id": 1,
+                  "cartao_id": 4,
+                  "mes_referencia": "2026-05",
+                  "valor_total": 120,
+                  "conta_id": 25,
+                  "status": "fechada"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "fatura_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Fatura não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura não encontrada"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura já está fechada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura já está fechada"
+                }
+              }
+            }
+          }
+        },
+        "description": "Gera conta pendente no mês seguinte pelo saldo, mínimo zero. valor_total permanece bruto. No exemplo, 120 menos 20 gera conta de 100. Não crie outra conta para a mesma fatura."
+      }
+    },
+    "/faturas/{fatura_id}/reabrir": {
+      "post": {
+        "tags": [
+          "Faturas Cartão"
+        ],
+        "summary": "Reabrir Fatura",
+        "operationId": "reabrir_fatura_faturas__fatura_id__reabrir_post",
+        "parameters": [
+          {
+            "name": "fatura_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fatura Id"
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaturaCartaoResponse"
+                },
+                "example": {
+                  "id": 8,
+                  "user_id": 1,
+                  "cartao_id": 4,
+                  "mes_referencia": "2026-05",
+                  "valor_total": 120,
+                  "conta_id": null,
+                  "status": "aberta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "path",
+                        "fatura_id"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Fatura não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura não encontrada"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fatura já está aberta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Fatura já está aberta"
+                }
+              }
+            }
+          }
+        },
+        "description": "Desvincula a conta e a exclui somente se pendente. Confira contas pagas antes de fechar novamente."
+      }
+    },
+    "/relatorios/excel/contas": {
+      "get": {
+        "tags": [
+          "Relatórios e Exportação"
+        ],
+        "summary": "Exportar Excel Contas",
+        "operationId": "exportar_excel_contas_relatorios_excel_contas_get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Arquivo binário. Exemplo abreviado com a assinatura inicial.",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                },
+                "example": "PK…"
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "mes"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/relatorios/email/contas": {
+      "post": {
+        "tags": [
+          "Relatórios e Exportação"
+        ],
+        "summary": "Enviar Contas Por Email",
+        "description": "Envia planilha para o e-mail do usuário autenticado.",
+        "operationId": "enviar_contas_por_email_relatorios_email_contas_post",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envio"
+                },
+                "example": {
+                  "detail": "Relatório enviado para agente@example.com",
+                  "destinatario": "agente@example.com"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "mes"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Falha ao enviar o e-mail. Tente novamente mais tarde.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Falha ao enviar o e-mail. Tente novamente mais tarde."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Envio de e-mail não configurado no servidor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Envio de e-mail não configurado no servidor."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/relatorios/pdf/contas": {
+      "get": {
+        "tags": [
+          "Relatórios e Exportação"
+        ],
+        "summary": "Exportar Pdf Contas",
+        "operationId": "exportar_pdf_contas_relatorios_pdf_contas_get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "title": "Mes"
+            },
+            "example": 5
+          },
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "title": "Ano"
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Arquivo binário. Exemplo abreviado com a assinatura inicial.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                },
+                "example": "%PDF-1.4…"
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "query",
+                        "mes"
+                      ],
+                      "msg": "Field required",
+                      "input": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chaves-financeiras/": {
+      "get": {
+        "tags": [
+          "Chaves financeiras"
+        ],
+        "summary": "Listar Chaves",
+        "operationId": "listar_chaves_chaves_financeiras__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DadosChave"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Chaves Chaves Financeiras  Get"
+                },
+                "example": [
+                  {
+                    "nome": "Agente financeiro",
+                    "escopos": [
+                      "contas:ler",
+                      "contas:criar",
+                      "contas:baixar"
+                    ],
+                    "id": 5,
+                    "criada_em": "2026-04-01T00:00:00Z",
+                    "expira_em": "2026-06-30T00:00:00Z",
+                    "revogada_em": null
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Chaves financeiras"
+        ],
+        "summary": "Emitir Chave",
+        "operationId": "emitir_chave_chaves_financeiras__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarChave"
+              },
+              "example": {
+                "nome": "Agente financeiro",
+                "escopos": [
+                  "contas:ler",
+                  "contas:criar",
+                  "contas:baixar"
+                ],
+                "dias": 90
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChaveEmitida"
+                },
+                "example": {
+                  "nome": "Agente financeiro",
+                  "escopos": [
+                    "contas:ler",
+                    "contas:criar",
+                    "contas:baixar"
+                  ],
+                  "id": 5,
+                  "criada_em": "2026-04-01T00:00:00Z",
+                  "expira_em": "2026-06-30T00:00:00Z",
+                  "revogada_em": null,
+                  "chave": "<CHAVE_EXIBIDA_UMA_VEZ>"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso negado. Perfil 'automacao_financeira' necessário.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Acesso negado. Perfil 'automacao_financeira' necessário."
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ]
+      }
+    },
+    "/chaves-financeiras/{chave_id}": {
+      "delete": {
+        "tags": [
+          "Chaves financeiras"
+        ],
+        "summary": "Revogar Chave",
+        "operationId": "revogar_chave_chaves_financeiras__chave_id__delete",
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chave_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Chave Id"
+            },
+            "example": 5
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não foi possível validar as credenciais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Não foi possível validar as credenciais"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chave não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave não encontrada"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contas/{conta_id}/baixar": {
+      "post": {
+        "tags": [
+          "Contas"
+        ],
+        "summary": "Baixar Conta",
+        "description": "Escopo da chave: contas:baixar. Marca como paga sem alterar os demais campos. Repetir mantém a mesma baixa.",
+        "operationId": "baixar_conta_contas__conta_id__baixar_post",
+        "security": [
+          {
+            "JWT": []
+          },
+          {
+            "ChaveFinanceira": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conta_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conta Id"
+            },
+            "example": 21
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaResponse"
+                },
+                "example": {
+                  "descricao": "Internet residencial",
+                  "valor": 89.9,
+                  "vencimento": "2026-05-10",
+                  "competencia": "2026-05",
+                  "natureza": "despesa",
+                  "status": "paga",
+                  "tipo_recorrencia": "unica",
+                  "parcela_atual": null,
+                  "total_parcelas": null,
+                  "mes_seguinte_processado": 0,
+                  "categoria_id": 3,
+                  "codigo_barras": null,
+                  "id": 21,
+                  "user_id": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave inválida, expirada ou revogada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Chave inválida, expirada ou revogada"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Conta não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Conta não encontrada"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Use apenas uma credencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Use apenas uma credencial"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo necessário: contas:baixar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                },
+                "example": {
+                  "detail": "Escopo necessário: contas:baixar"
+                }
+              }
+            }
+          }
+        },
+        "x-escopo": "contas:baixar"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Body_login_auth_login_post": {
+        "properties": {
+          "grant_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "password"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Type"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": ""
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Body_login_auth_login_post"
+      },
+      "CartaoCreate": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "ultimos_digitos": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultimos Digitos"
+          },
+          "limite": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limite"
+          },
+          "dia_fechamento": {
+            "type": "integer",
+            "title": "Dia Fechamento"
+          },
+          "dia_vencimento": {
+            "type": "integer",
+            "title": "Dia Vencimento"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome",
+          "dia_fechamento",
+          "dia_vencimento"
+        ],
+        "title": "CartaoCreate"
+      },
+      "CartaoResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "ultimos_digitos": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultimos Digitos"
+          },
+          "limite": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limite"
+          },
+          "dia_fechamento": {
+            "type": "integer",
+            "title": "Dia Fechamento"
+          },
+          "dia_vencimento": {
+            "type": "integer",
+            "title": "Dia Vencimento"
+          },
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "ultimos_digitos",
+          "limite",
+          "dia_fechamento",
+          "dia_vencimento",
+          "ativo",
+          "user_id"
+        ],
+        "title": "CartaoResponse"
+      },
+      "CategoriaCreate": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome"
+        ],
+        "title": "CategoriaCreate"
+      },
+      "CategoriaResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "user_id"
+        ],
+        "title": "CategoriaResponse"
+      },
+      "ContaCreate": {
+        "properties": {
+          "descricao": {
+            "type": "string",
+            "title": "Descricao"
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "title": "Vencimento"
+          },
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia",
+            "description": "YYYY-MM. Se nula, o filtro usa vencimento."
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor",
+            "description": "BRL por parcela ou valor integral de lançamento único."
+          },
+          "natureza": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Natureza",
+            "examples": [
+              "despesa",
+              "receita"
+            ],
+            "description": "Valores da tela (texto livre na API) — despesa, receita"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "examples": [
+              "pendente",
+              "paga",
+              "vencida"
+            ],
+            "description": "Valores da tela (texto livre na API) — pendente, paga, vencida"
+          },
+          "tipo_recorrencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tipo Recorrencia",
+            "examples": [
+              "unica",
+              "mensal",
+              "parcelada"
+            ],
+            "description": "Valores da tela (texto livre na API) — unica, mensal, parcelada"
+          },
+          "parcela_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela Atual",
+            "description": "Número da parcela, começando em 1."
+          },
+          "total_parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Parcelas",
+            "description": "Quantidade de parcelas."
+          },
+          "mes_seguinte_processado": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mes Seguinte Processado",
+            "description": "Indicador inteiro de processamento. Preserve na edição."
+          },
+          "categoria_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoria Id",
+            "description": "ID dinâmico de GET /categorias/."
+          },
+          "codigo_barras": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Barras",
+            "description": "A entrada conserva apenas dígitos e vira null se vazia."
+          }
+        },
+        "type": "object",
+        "required": [
+          "descricao",
+          "vencimento",
+          "valor"
+        ],
+        "title": "ContaCreate"
+      },
+      "ContaResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "descricao": {
+            "type": "string",
+            "title": "Descricao"
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "title": "Vencimento"
+          },
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competencia",
+            "description": "YYYY-MM. Se nula, o filtro usa vencimento."
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor",
+            "description": "BRL por parcela ou valor integral de lançamento único."
+          },
+          "natureza": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Natureza",
+            "examples": [
+              "despesa",
+              "receita"
+            ],
+            "description": "Valores da tela (texto livre na API) — despesa, receita"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "examples": [
+              "pendente",
+              "paga",
+              "vencida"
+            ],
+            "description": "Valores da tela (texto livre na API) — pendente, paga, vencida"
+          },
+          "tipo_recorrencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tipo Recorrencia",
+            "examples": [
+              "unica",
+              "mensal",
+              "parcelada"
+            ],
+            "description": "Valores da tela (texto livre na API) — unica, mensal, parcelada"
+          },
+          "parcela_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela Atual",
+            "description": "Número da parcela, começando em 1."
+          },
+          "total_parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Parcelas",
+            "description": "Quantidade de parcelas."
+          },
+          "mes_seguinte_processado": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mes Seguinte Processado",
+            "description": "Indicador inteiro de processamento. Preserve na edição."
+          },
+          "categoria_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoria Id",
+            "description": "ID dinâmico de GET /categorias/."
+          },
+          "codigo_barras": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Barras",
+            "description": "A entrada conserva apenas dígitos e vira null se vazia."
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "descricao",
+          "vencimento",
+          "competencia",
+          "valor",
+          "natureza",
+          "status",
+          "tipo_recorrencia",
+          "parcela_atual",
+          "total_parcelas",
+          "mes_seguinte_processado",
+          "categoria_id",
+          "user_id"
+        ],
+        "title": "ContaResponse"
+      },
+      "FaturaCartaoResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "cartao_id": {
+            "type": "integer",
+            "title": "Cartao Id"
+          },
+          "mes_referencia": {
+            "type": "string",
+            "title": "Mes Referencia"
+          },
+          "valor_total": {
+            "type": "number",
+            "title": "Valor Total"
+          },
+          "conta_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conta Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "enum": [
+              "aberta",
+              "fechada"
+            ]
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "cartao_id",
+          "mes_referencia",
+          "valor_total",
+          "conta_id",
+          "status",
+          "user_id"
+        ],
+        "title": "FaturaCartaoResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ItemFaturaCreate": {
+        "properties": {
+          "fatura_id": {
+            "type": "integer",
+            "title": "Fatura Id"
+          },
+          "descricao": {
+            "type": "string",
+            "title": "Descricao"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "data_compra": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Compra"
+          },
+          "categoria_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoria Id"
+          },
+          "parcela_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela Atual"
+          },
+          "total_parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Parcelas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fatura_id",
+          "descricao",
+          "valor",
+          "data_compra"
+        ],
+        "title": "ItemFaturaCreate"
+      },
+      "ItemFaturaResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "fatura_id": {
+            "type": "integer",
+            "title": "Fatura Id"
+          },
+          "descricao": {
+            "type": "string",
+            "title": "Descricao"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "data_compra": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Compra"
+          },
+          "categoria_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoria Id"
+          },
+          "categoria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parcela_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela Atual"
+          },
+          "total_parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Parcelas"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fatura_id",
+          "descricao",
+          "valor",
+          "data_compra",
+          "categoria_id",
+          "user_id"
+        ],
+        "title": "ItemFaturaResponse"
+      },
+      "ItemFaturaUpdate": {
+        "properties": {
+          "descricao": {
+            "type": "string",
+            "title": "Descricao"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "data_compra": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Compra"
+          },
+          "categoria_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoria Id"
+          },
+          "parcela_atual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcela Atual"
+          },
+          "total_parcelas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Parcelas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "descricao",
+          "valor",
+          "data_compra"
+        ],
+        "title": "ItemFaturaUpdate"
+      },
+      "MigrarContasRequest": {
+        "properties": {
+          "conta_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Conta Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conta_ids"
+        ],
+        "title": "MigrarContasRequest"
+      },
+      "MigrarContasResponse": {
+        "properties": {
+          "migradas": {
+            "type": "integer",
+            "title": "Migradas"
+          },
+          "novas_contas": {
+            "items": {
+              "$ref": "#/components/schemas/ContaResponse"
+            },
+            "type": "array",
+            "title": "Novas Contas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "migradas",
+          "novas_contas"
+        ],
+        "title": "MigrarContasResponse"
+      },
+      "PagamentoFaturaCreate": {
+        "properties": {
+          "fatura_id": {
+            "type": "integer",
+            "title": "Fatura Id"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "data_pagamento": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Pagamento"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fatura_id",
+          "valor",
+          "data_pagamento"
+        ],
+        "title": "PagamentoFaturaCreate"
+      },
+      "PagamentoFaturaResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "fatura_id": {
+            "type": "integer",
+            "title": "Fatura Id"
+          },
+          "valor": {
+            "type": "number",
+            "title": "Valor"
+          },
+          "data_pagamento": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Pagamento"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fatura_id",
+          "valor",
+          "data_pagamento",
+          "user_id"
+        ],
+        "title": "PagamentoFaturaResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Token": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        }
+      },
+      "Resumo": {
+        "type": "object",
+        "required": [
+          "mes",
+          "total_geral",
+          "total_aberto",
+          "faturas_abertas",
+          "faturas_fechadas"
+        ],
+        "properties": {
+          "mes": {
+            "type": "string"
+          },
+          "total_geral": {
+            "type": "number"
+          },
+          "total_aberto": {
+            "type": "number"
+          },
+          "faturas_abertas": {
+            "type": "integer"
+          },
+          "faturas_fechadas": {
+            "type": "integer"
+          }
+        }
+      },
+      "Envio": {
+        "type": "object",
+        "required": [
+          "detail",
+          "destinatario"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "destinatario": {
+            "type": "string"
+          }
+        }
+      },
+      "Erro": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "CriarChave": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Nome"
+          },
+          "escopos": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "contas:ler",
+                "contas:criar",
+                "contas:baixar",
+                "cartao:ler",
+                "cartao:lancar",
+                "cartao:pagar"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Escopos"
+          },
+          "dias": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Dias",
+            "default": 90
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome",
+          "escopos"
+        ],
+        "title": "CriarChave"
+      },
+      "DadosChave": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "escopos": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "contas:ler",
+                "contas:criar",
+                "contas:baixar",
+                "cartao:ler",
+                "cartao:lancar",
+                "cartao:pagar"
+              ]
+            },
+            "type": "array",
+            "title": "Escopos"
+          },
+          "criada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criada Em"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          },
+          "revogada_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revogada Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "escopos",
+          "criada_em",
+          "expira_em",
+          "revogada_em"
+        ],
+        "title": "DadosChave"
+      },
+      "ChaveEmitida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "escopos": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "contas:ler",
+                "contas:criar",
+                "contas:baixar",
+                "cartao:ler",
+                "cartao:lancar",
+                "cartao:pagar"
+              ]
+            },
+            "type": "array",
+            "title": "Escopos"
+          },
+          "criada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criada Em"
+          },
+          "expira_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expira Em"
+          },
+          "revogada_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revogada Em"
+          },
+          "chave": {
+            "type": "string",
+            "title": "Chave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "escopos",
+          "criada_em",
+          "expira_em",
+          "revogada_em",
+          "chave"
+        ],
+        "title": "ChaveEmitida"
+      }
+    },
+    "securitySchemes": {
+      "JWT": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Header Authorization: Bearer <JWT> (HS256)"
+      },
+      "ChaveFinanceira": {
+        "type": "apiKey",
+        "name": "X-API-Key",
+        "in": "header",
+        "description": "Valor opaco com prefixo afi_, sem Bearer."
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "https://almeidainteligencia.com.br/central",
+      "description": "Produção"
+    }
+  ],
+  "security": [
+    {
+      "JWT": []
+    }
+  ]
+}

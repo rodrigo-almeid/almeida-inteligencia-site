@@ -4,12 +4,11 @@ from typing import List
 
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
 router = APIRouter(
     prefix="/cartoes",
     tags=["Cartões"],
-    dependencies=[Depends(require_perfil("automacao_financeira"))],
 )
 
 
@@ -17,7 +16,7 @@ router = APIRouter(
 def criar_cartao(
     cartao: schemas.CartaoCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     novo = models.Cartao(**cartao.model_dump(), user_id=current_user.id)
     db.add(novo)
@@ -29,7 +28,7 @@ def criar_cartao(
 @router.get("/", response_model=List[schemas.CartaoResponse])
 def listar_cartoes(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:ler")),
 ):
     return (
         db.query(models.Cartao)
@@ -44,7 +43,7 @@ def atualizar_cartao(
     cartao_id: int,
     dados: schemas.CartaoCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     cartao = db.query(models.Cartao).filter(
         models.Cartao.id == cartao_id,
@@ -63,7 +62,7 @@ def atualizar_cartao(
 def desativar_cartao(
     cartao_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     cartao = db.query(models.Cartao).filter(
         models.Cartao.id == cartao_id,

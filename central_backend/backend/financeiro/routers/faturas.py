@@ -1,28 +1,28 @@
 import calendar
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import Request, APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.core import models, schemas
 from backend.core.database import get_db
-from backend.core.security import get_current_user, require_perfil
+from backend.financeiro.routers.chaves import acesso, somente_jwt
 
 router = APIRouter(
     prefix="/faturas",
     tags=["Faturas Cartão"],
-    dependencies=[Depends(require_perfil("automacao_financeira"))],
 )
 
 
 @router.get("/", response_model=schemas.FaturaCartaoResponse)
 def buscar_ou_criar_fatura(
+    request: Request,
     cartao_id: int,
     mes: int,
     ano: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:ler")),
 ):
     cartao = db.query(models.Cartao).filter(
         models.Cartao.id == cartao_id,
@@ -39,6 +39,9 @@ def buscar_ou_criar_fatura(
     ).first()
 
     if not fatura:
+        escopos = getattr(request.state, "escopos_chave", None)
+        if escopos is not None and "cartao:lancar" not in escopos:
+            raise HTTPException(404, "Fatura não encontrada")
         fatura = models.FaturaCartao(
             cartao_id=cartao_id,
             mes_referencia=mes_ref,
@@ -58,7 +61,7 @@ def resumo_mes_cartoes(
     mes: int,
     ano: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(acesso("cartao:ler")),
 ):
     mes_ref = f"{ano}-{mes:02d}"
     faturas = db.query(models.FaturaCartao).filter(
@@ -104,7 +107,7 @@ def resumo_mes_cartoes(
 def fechar_fatura(
     fatura_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     fatura = db.query(models.FaturaCartao).filter(
         models.FaturaCartao.id == fatura_id,
@@ -162,7 +165,7 @@ def fechar_fatura(
 def reabrir_fatura(
     fatura_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(somente_jwt),
 ):
     fatura = db.query(models.FaturaCartao).filter(
         models.FaturaCartao.id == fatura_id,

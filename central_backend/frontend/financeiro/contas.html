@@ -17,6 +17,17 @@
     .page-header p{font-size:13px;color:var(--gray);margin-top:4px;}
     .header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
 
+    #chaves{margin:auto;width:min(520px,94vw);max-height:90vh;padding:22px;border:1px solid var(--border);border-radius:14px;background:var(--bg3);color:white;font:14px/1.6 Inter,sans-serif;color-scheme:dark}
+    #chaves::backdrop{background:#000b}
+    #chaves header,#chaves article{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    #chaves form,#chaves article,#chaves section{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+    #chaves label,#chaves small{display:block;color:var(--gray-l);overflow-wrap:anywhere}
+    #chaves input:not([type=checkbox]){width:100%;margin:4px 0 10px;padding:9px;background:var(--bg2);border:1px solid var(--border);border-radius:6px}
+    #chaves input[type=checkbox]{width:auto;accent-color:var(--green)}
+    #chaves button{cursor:pointer;padding:7px 12px;border-radius:7px;border:0}
+    #chaves form button{margin-top:12px}
+    #chaves article button{color:#ff9999;background:#411e21}
+    #chaves [role=status]{color:var(--yellow)}
     /* Filtro mês */
     .mes-nav{display:flex;align-items:center;gap:8px;}
     .mes-nav button{background:none;border:0.5px solid var(--border);border-radius:8px;padding:7px 12px;color:var(--gray-l);cursor:pointer;font-size:13px;font-family:'Inter',sans-serif;transition:all .2s;}
@@ -135,6 +146,7 @@
       <p>Controle de contas, receitas e despesas</p>
     </div>
     <div class="header-actions">
+      <button class="btn-add" onclick="abrirChaves()">Chaves de API</button>
       <div class="mes-nav">
         <button onclick="mudarMes(-1)">‹</button>
         <span class="mes-label" id="mes-label">—</span>
@@ -142,6 +154,27 @@
       </div>
     </div>
   </div>
+
+  <dialog id="chaves" aria-labelledby="tituloChaves">
+    <header><h3 id="tituloChaves">Chaves de API</h3><button onclick="painelChaves.close()">Fechar</button></header>
+    <form autocomplete="off">
+      <label>Nome da integração<input name="nome" required maxlength="80" placeholder="Agente financeiro"></label>
+      <label>Validade em dias<input name="dias" type="number" value="90" min="1" max="365" required></label>
+      <label><input type="checkbox" name="escopos" value="contas:ler" checked> Consultar contas e categorias</label>
+      <label><input type="checkbox" name="escopos" value="contas:criar"> Lançar contas</label>
+      <label><input type="checkbox" name="escopos" value="contas:baixar"> Dar baixa em contas</label>
+      <label><input type="checkbox" name="escopos" value="cartao:ler"> Consultar cartões e faturas</label>
+      <label><input type="checkbox" name="escopos" value="cartao:lancar"> Lançar compras e abrir novas faturas</label>
+      <label><input type="checkbox" name="escopos" value="cartao:pagar"> Registrar pagamentos de fatura</label>
+      <button class="btn-add" type="submit">Gerar chave</button>
+    </form>
+    <section hidden>
+      <label>Guarde a chave agora. Ela só aparece uma vez.<input readonly autocomplete="off"></label>
+      <button onclick="copiarChave()">Copiar chave</button>
+    </section>
+    <p role="status"></p>
+    <div id="listaChaves"></div>
+  </dialog>
 
   <!-- KPIs -->
   <div class="kpi-grid">
@@ -368,6 +401,95 @@ async function api(path, opts={}) {
   if (res.status === 401) { logout(); return null; }
   return res;
 }
+
+const painelChaves = document.getElementById('chaves');
+const formChave = painelChaves.querySelector('form');
+const avisoChave = painelChaves.querySelector('[role=status]');
+const segredo = painelChaves.querySelector('section input');
+function limparChave() {
+  segredo.value = '';
+  segredo.parentElement.parentElement.hidden = true;
+  formChave.hidden = false;
+  formChave.reset();
+  avisoChave.textContent = '';
+}
+painelChaves.onclose = limparChave;
+window.addEventListener('pagehide', limparChave);
+async function abrirChaves() {
+  painelChaves.showModal();
+  await listarChaves();
+}
+async function copiarChave() {
+  try {
+    await navigator.clipboard.writeText(segredo.value);
+    avisoChave.textContent = 'Chave copiada.';
+  } catch {
+    segredo.select();
+    avisoChave.textContent = 'Copie o texto selecionado.';
+  }
+}
+async function listarChaves() {
+  const lista = document.getElementById('listaChaves');
+  lista.textContent = 'Carregando…';
+  try {
+    const res = await api('/chaves-financeiras/');
+    if (!res?.ok) throw Error();
+    const chaves = await res.json();
+    lista.replaceChildren();
+    for (const c of chaves) {
+      const linha = document.createElement('article');
+      const texto = document.createElement('div');
+      texto.style.overflowWrap = 'anywhere';
+      texto.textContent = c.nome;
+      const fim = new Date(c.expira_em);
+      const estado = c.revogada_em ? 'Revogada' : fim <= new Date() ? 'Expirada' : '';
+      const detalhes = document.createElement('small');
+      detalhes.textContent = (estado || 'Válida até ' + fim.toLocaleDateString('pt-BR')) + ' · ' + c.escopos.join(', ');
+      texto.append(detalhes);
+      linha.append(texto);
+      if (!estado) {
+        const btn = document.createElement('button');
+        btn.textContent = 'Revogar';
+        btn.onclick = async () => {
+          if (!confirm('Revogar o acesso de ' + c.nome + '?')) return;
+          try {
+            const resp = await api('/chaves-financeiras/' + c.id, {method:'DELETE'});
+            if (!resp?.ok) throw Error();
+            limparChave();
+            await listarChaves();
+          } catch { avisoChave.textContent = 'Não foi possível confirmar a revogação.'; }
+        };
+        linha.append(btn);
+      }
+      lista.append(linha);
+    }
+  } catch { lista.textContent = 'Não foi possível consultar as chaves.'; }
+}
+formChave.onsubmit = async e => {
+  e.preventDefault();
+  const dados = new FormData(formChave);
+  const body = {nome:dados.get('nome').trim(), dias:Number(dados.get('dias')), escopos:dados.getAll('escopos')};
+  if (!body.nome || !body.escopos.length) {
+    avisoChave.textContent = 'Informe um nome e selecione pelo menos uma permissão.';
+    return;
+  }
+  const btn = formChave.querySelector('button');
+  btn.disabled = true;
+  try {
+    const res = await api('/chaves-financeiras/', {method:'POST', body:JSON.stringify(body)});
+    if (!res?.ok) throw Error();
+    const nova = await res.json();
+    if (!painelChaves.open) return;
+    segredo.value = nova.chave;
+    segredo.parentElement.parentElement.hidden = false;
+    formChave.hidden = true;
+    avisoChave.textContent = '';
+    await listarChaves();
+  } catch {
+    avisoChave.textContent = 'Emissão não confirmada. Confira a lista e revogue chaves sem uso.';
+    await listarChaves();
+  } finally { btn.disabled = false; }
+};
 
 async function carregar() {
   const [resContas, resCats, resResumo] = await Promise.all([
